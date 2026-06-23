@@ -46,6 +46,17 @@ button{
     background:#111;
     color:white;
     border:none;
+    cursor:pointer;
+}
+
+.btn-secondary{
+    background:#666;
+}
+
+/* 나란히 버튼을 배치하기 위한 스타일 */
+.button-group {
+    display: flex;
+    gap: 8px;
 }
 
 .grid{
@@ -76,10 +87,6 @@ button{
     margin-top:4px;
 }
 
-.btn-secondary{
-    background:#666;
-}
-
 .small{
     font-size:12px;
     color:#888;
@@ -94,53 +101,36 @@ button{
 <div class="container">
 
 <div class="card">
+    <input id="name" placeholder="옷 이름 (필수)">
+    <input id="brand" placeholder="브랜드">
+    <input id="color" placeholder="색상">
+    <input id="size" placeholder="사이즈">
 
-<input id="name" placeholder="옷 이름">
+    <select id="category">
+        <option>상의</option>
+        <option>하의</option>
+        <option>아우터</option>
+        <option>신발</option>
+        <option>가방</option>
+        <option>기타</option>
+    </select>
 
-<input id="brand" placeholder="브랜드">
+    <input type="file" id="image" accept="image/*">
 
-<input id="color" placeholder="색상">
-
-<select id="category">
-<option>상의</option>
-<option>하의</option>
-<option>아우터</option>
-<option>신발</option>
-<option>가방</option>
-<option>기타</option>
-</select>
-
-<input type="file" id="image" accept="image/*">
-
-<button onclick="addItem()">옷 추가</button>
-
+    <div class="button-group">
+        <button id="submitBtn" onclick="saveItem()">옷 추가</button>
+        <button id="cancelBtn" class="btn-secondary" style="display:none;" onclick="cancelEdit()">수정 취소</button>
+    </div>
 </div>
 
 <div class="card">
-
-<button onclick="backup()">
-백업 다운로드
-</button>
-
-<input
-type="file"
-id="restore"
-accept=".json"
-onchange="restoreData(event)">
-
-<div class="small">
-백업 파일로 복원 가능
-</div>
-
+    <button onclick="backup()" class="btn-secondary">백업 다운로드</button>
+    <input type="file" id="restore" accept=".json" onchange="restoreData(event)">
+    <div class="small">백업 파일로 복원 가능</div>
 </div>
 
 <div class="card">
-
-<input
-id="search"
-placeholder="이름 · 브랜드 · 색상 · 카테고리 검색"
-oninput="render()">
-
+    <input id="search" placeholder="이름 · 브랜드 · 색상 · 카테고리 검색" oninput="render()">
 </div>
 
 <div id="list" class="grid"></div>
@@ -148,205 +138,215 @@ oninput="render()">
 </div>
 
 <script>
-
-let clothes =
-JSON.parse(localStorage.getItem("closet") || "[]");
+let clothes = JSON.parse(localStorage.getItem("closet") || "[]");
+let currentEditId = null; // 현재 수정 중인 옷의 ID를 저장
 
 function save(){
-    localStorage.setItem(
-        "closet",
-        JSON.stringify(clothes)
-    );
+    localStorage.setItem("closet", JSON.stringify(clothes));
 }
 
-function addItem(){
-
-    const file =
-    document.getElementById("image").files[0];
-
-    const name =
-    document.getElementById("name").value.trim();
-
-    const brand =
-    document.getElementById("brand").value.trim();
-
-    const color =
-    document.getElementById("color").value.trim();
-
-    const category =
-    document.getElementById("category").value;
-
-    if(!file || !name){
-        alert("사진과 옷 이름을 입력하세요");
-        return;
-    }
-
+// 이미지 용량 압축 함수 (용량 초과 문제 해결)
+function compressImage(file, callback) {
     const reader = new FileReader();
+    reader.onload = function(e) {
+        const img = new Image();
+        img.onload = function() {
+            const canvas = document.createElement('canvas');
+            const MAX_SIZE = 500; // 최대 픽셀 크기
+            let width = img.width;
+            let height = img.height;
 
-    reader.onload = function(e){
-
-        clothes.unshift({
-            id:Date.now(),
-            name,
-            brand,
-            color,
-            category,
-            image:e.target.result
-        });
-
-        save();
-        render();
-
-        document.getElementById("name").value="";
-        document.getElementById("brand").value="";
-        document.getElementById("color").value="";
-        document.getElementById("image").value="";
+            // 비율 유지하면서 크기 줄이기
+            if (width > height) {
+                if (width > MAX_SIZE) {
+                    height *= MAX_SIZE / width;
+                    width = MAX_SIZE;
+                }
+            } else {
+                if (height > MAX_SIZE) {
+                    width *= MAX_SIZE / height;
+                    height = MAX_SIZE;
+                }
+            }
+            canvas.width = width;
+            canvas.height = height;
+            
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+            
+            // 품질을 70%로 낮춘 JPEG로 압축하여 반환
+            callback(canvas.toDataURL('image/jpeg', 0.7));
+        };
+        img.src = e.target.result;
     };
-
     reader.readAsDataURL(file);
 }
 
-function removeItem(id){
+// 옷 추가 및 수정 저장 로직 통합
+function saveItem(){
+    const file = document.getElementById("image").files[0];
+    const name = document.getElementById("name").value.trim();
+    const brand = document.getElementById("brand").value.trim();
+    const color = document.getElementById("color").value.trim();
+    const size = document.getElementById("size").value.trim();
+    const category = document.getElementById("category").value;
 
-    if(!confirm("삭제할까요?")){
+    if(!name){
+        alert("옷 이름을 입력하세요.");
+        return;
+    }
+    
+    // 새 옷을 추가할 때만 사진 필수 검사
+    if(!currentEditId && !file){
+        alert("사진을 추가하세요.");
         return;
     }
 
-    clothes =
-    clothes.filter(
-        item => item.id !== id
-    );
+    if(file){
+        // 사진이 업로드 된 경우: 압축 진행
+        compressImage(file, function(compressedImg) {
+            processSave(name, brand, color, size, category, compressedImg);
+        });
+    } else {
+        // 수정 모드이면서 사진을 안 바꾼 경우
+        processSave(name, brand, color, size, category, null);
+    }
+}
+
+// 실제 배열에 데이터를 넣고 마무리하는 함수
+function processSave(name, brand, color, size, category, imageStr) {
+    if(currentEditId) {
+        // 수정 모드
+        const index = clothes.findIndex(item => item.id === currentEditId);
+        if(index !== -1) {
+            clothes[index].name = name;
+            clothes[index].brand = brand;
+            clothes[index].color = color;
+            clothes[index].size = size;
+            clothes[index].category = category;
+            if(imageStr) clothes[index].image = imageStr; // 새 사진이 있으면 교체
+        }
+    } else {
+        // 추가 모드
+        clothes.unshift({
+            id: Date.now(),
+            name,
+            brand,
+            color,
+            size,
+            category,
+            image: imageStr
+        });
+    }
 
     save();
     render();
+    cancelEdit(); // 입력 폼 초기화
+}
+
+// 수정 모드 활성화
+function editItem(id) {
+    const item = clothes.find(i => i.id === id);
+    if(!item) return;
+
+    currentEditId = id;
+    
+    // 폼에 기존 데이터 채워넣기
+    document.getElementById("name").value = item.name;
+    document.getElementById("brand").value = item.brand || "";
+    document.getElementById("color").value = item.color || "";
+    document.getElementById("size").value = item.size || "";
+    document.getElementById("category").value = item.category;
+    document.getElementById("image").value = ""; // 파일 인풋은 보안상 자동으로 채울 수 없음
+
+    // 버튼 상태 변경
+    document.getElementById("submitBtn").innerText = "수정 완료";
+    document.getElementById("cancelBtn").style.display = "block";
+
+    // 화면을 맨 위로 스크롤
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+// 폼 초기화 및 수정 취소
+function cancelEdit() {
+    currentEditId = null;
+    document.getElementById("name").value = "";
+    document.getElementById("brand").value = "";
+    document.getElementById("color").value = "";
+    document.getElementById("size").value = "";
+    document.getElementById("image").value = "";
+    
+    document.getElementById("submitBtn").innerText = "옷 추가";
+    document.getElementById("cancelBtn").style.display = "none";
+}
+
+function removeItem(id){
+    if(!confirm("삭제할까요?")){
+        return;
+    }
+    clothes = clothes.filter(item => item.id !== id);
+    save();
+    render();
+    
+    // 만약 지운 옷을 수정 중이었다면 수정 취소
+    if(currentEditId === id) cancelEdit();
 }
 
 function backup(){
-
-    const blob =
-    new Blob(
-        [JSON.stringify(clothes)],
-        {type:"application/json"}
-    );
-
-    const a =
-    document.createElement("a");
-
-    a.href =
-    URL.createObjectURL(blob);
-
-    a.download =
-    "closet-backup.json";
-
+    const blob = new Blob([JSON.stringify(clothes)], {type:"application/json"});
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "closet-backup.json";
     a.click();
 }
 
 function restoreData(event){
+    const file = event.target.files[0];
+    if(!file) return;
 
-    const file =
-    event.target.files[0];
-
-    if(!file){
-        return;
-    }
-
-    const reader =
-    new FileReader();
-
-    reader.onload =
-    function(e){
-
+    const reader = new FileReader();
+    reader.onload = function(e){
         try{
-
-            clothes =
-            JSON.parse(e.target.result);
-
+            clothes = JSON.parse(e.target.result);
             save();
             render();
-
             alert("복원 완료");
-
         }catch{
-
             alert("잘못된 백업 파일입니다");
-
         }
-
     };
-
     reader.readAsText(file);
+    event.target.value = ''; // 같은 파일을 다시 올려도 반응하도록 초기화
 }
 
 function render(){
+    const keyword = document.getElementById("search").value.toLowerCase();
 
-    const keyword =
-    document.getElementById("search")
-    .value
-    .toLowerCase();
-
-    const filtered =
-    clothes.filter(item =>
-
-        item.name
-        .toLowerCase()
-        .includes(keyword)
-
-        ||
-
-        item.category
-        .toLowerCase()
-        .includes(keyword)
-
-        ||
-
-        (item.brand || "")
-        .toLowerCase()
-        .includes(keyword)
-
-        ||
-
-        (item.color || "")
-        .toLowerCase()
-        .includes(keyword)
+    const filtered = clothes.filter(item =>
+        item.name.toLowerCase().includes(keyword) ||
+        item.category.toLowerCase().includes(keyword) ||
+        (item.brand || "").toLowerCase().includes(keyword) ||
+        (item.color || "").toLowerCase().includes(keyword) ||
+        (item.size || "").toLowerCase().includes(keyword)
     );
 
-    document.getElementById("list").innerHTML =
-
-    filtered.map(item => `
-
+    document.getElementById("list").innerHTML = filtered.map(item => `
         <div class="item">
-
             <img src="${item.image}">
-
             <div class="info">
-
-                <strong>
-                ${item.name}
-                </strong>
-
-                <div class="tag">
-                브랜드: ${item.brand || "-"}
+                <strong>${item.name}</strong>
+                <div class="tag">브랜드: ${item.brand || "-"}</div>
+                <div class="tag">색상: ${item.color || "-"}</div>
+                <div class="tag">사이즈: ${item.size || "-"}</div>
+                <div class="tag">카테고리: ${item.category}</div>
+                
+                <div class="button-group" style="margin-top: 10px;">
+                    <button class="btn-secondary" onclick="editItem(${item.id})">수정</button>
+                    <button onclick="removeItem(${item.id})">삭제</button>
                 </div>
-
-                <div class="tag">
-                색상: ${item.color || "-"}
-                </div>
-
-                <div class="tag">
-                카테고리: ${item.category}
-                </div>
-
-                <button
-                onclick="removeItem(${item.id})">
-                삭제
-                </button>
-
             </div>
-
         </div>
-
     `).join("");
-
 }
 
 render();
